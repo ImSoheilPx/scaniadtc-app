@@ -1,0 +1,85 @@
+name: Build and release Android
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_API_ORIGIN: https://scania.pxcommunity.ir
+      - run: npx cap sync android
+      - name: Build debug APK
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        working-directory: android
+        run: bash gradlew --no-daemon assembleDebug
+      - name: Build and verify signed APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF_NAME}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
+          major=$((10#${BASH_REMATCH[1]}))
+          minor=$((10#${BASH_REMATCH[2]}))
+          patch=$((10#${BASH_REMATCH[3]}))
+          [[ "$major" -le 2000 && "$minor" -le 999 && "$patch" -le 999 ]]
+          export VERSION_CODE=$((major*1000000+minor*1000+patch))
+          export VERSION_NAME="${GITHUB_REF_NAME#v}"
+          : "${KEYSTORE_B64:?Missing release keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing release keystore password}"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/scaniadtc-publish.p12"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          (cd android && bash gradlew --no-daemon assembleRelease)
+          mkdir artifact
+          apk="artifact/scaniadtc-${GITHUB_REF_NAME}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          (cd artifact && sha256sum ./*.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: scaniadtc-release
+          path: artifact
+      - uses: actions/upload-artifact@v4
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        with:
+          name: scaniadtc-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: scaniadtc-release
+      - name: Publish signed Android APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" ./*.apk SHA256SUMS --repo "${GITHUB_REPOSITORY}" --verify-tag --generate-notes

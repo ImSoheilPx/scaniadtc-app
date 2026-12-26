@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Scania DTC</string>
+    <string name="title_activity_main">Scania DTC</string>
+    <string name="package_name">ir.pxcommunity.scaniadtc</string>
+    <string name="custom_url_scheme">ir.pxcommunity.scaniadtc</string>
+</resources>
