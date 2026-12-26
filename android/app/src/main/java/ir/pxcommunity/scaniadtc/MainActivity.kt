@@ -1,6 +1,11 @@
 package ir.pxcommunity.scaniadtc
 
 import android.os.Bundle
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -78,7 +83,7 @@ private fun Reference(vm: Workshop) {
     Scaffold(bottomBar={
         if (logged && current == null && !rail) NavigationBar(containerColor=steel) {
             tabs.forEachIndexed { i,name ->
-                NavigationBarItem(selected=vm.tab==i,onClick={ vm.tab=i },
+                NavigationBarItem(colors=NavigationBarItemDefaults.colors(indicatorColor=Color(0xFF354352),selectedIconColor=amber,selectedTextColor=amber),selected=vm.tab==i,onClick={ vm.tab=i },
                     icon={ Icon(icons[i],vm.t(name)) },label={ Text(vm.t(name),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=10.sp) })
             }
         }
@@ -92,7 +97,7 @@ private fun Reference(vm: Workshop) {
             Column(Modifier.weight(1f).fillMaxHeight(),horizontalAlignment=Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max=900.dp).fillMaxWidth().padding(16.dp,10.dp),verticalAlignment=Alignment.CenterVertically) {
                     if (current!=null) IconButton(onClick={vm.selected=null}) { Icon(Icons.AutoMirrored.Filled.ArrowBack,vm.t("back")) }
-                    Icon(Icons.Default.MonitorHeart,null,tint=amber,modifier=Modifier.size(30.dp))
+                    Image(painterResource(R.drawable.truck_logo),null,Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
                     Text(" SCANIA DTC ",fontWeight=FontWeight.Black,letterSpacing=1.sp,modifier=Modifier.weight(1f))
                     Languages(vm)
                 }
@@ -109,7 +114,9 @@ private fun Reference(vm: Workshop) {
                     !logged -> Login(vm)
                     current!=null -> Details(vm,current)
                     vm.tab==4 -> Preferences(vm)
+                    !vm.active && BuildConfig.FLAVOR=="play" -> Text(vm.t("expired"),color=amber)
                     !vm.active -> Prompt(vm,"expired","subscription_required","renew") { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("$site/plans"))) }
+                    vm.tab==1 && data==null -> Column(screen,verticalArrangement=gaps) { Systems(vm,Library("",emptyList(),emptyList(),null)) }
                     data==null -> Prompt(vm,"downloadTitle","downloadHelp","download") { vm.download("catalog") }
                     else -> Browser(vm,data)
                 }
@@ -146,10 +153,14 @@ private fun Languages(vm: Workshop) {
 
 @Composable
 private fun Banner(title: String,subtitle: String) {
-    Column(wide.background(Brush.linearGradient(listOf(Color(0xFF20435B),Color(0xFF172432))),RoundedCornerShape(22.dp)).padding(22.dp),verticalArrangement=gaps) {
-        Icon(Icons.Default.LocalShipping,null,Modifier.size(38.dp),tint=cyan)
-        Text(title,fontSize=24.sp,fontWeight=FontWeight.Black,lineHeight=34.sp)
-        Text(subtitle,color=muted,lineHeight=24.sp)
+    Box(wide.clip(RoundedCornerShape(24.dp)).background(steel)) {
+        Image(painterResource(R.drawable.workshop),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
+        Column(wide.background(Brush.verticalGradient(listOf(Color.Transparent,night.copy(alpha=.65f),night.copy(alpha=.97f)))).padding(20.dp),
+            verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Spacer(Modifier.height(95.dp))
+            Text(title,fontSize=23.sp,fontWeight=FontWeight.Black,lineHeight=32.sp)
+            Text(subtitle,color=Color(0xFFD8E5EF),lineHeight=23.sp,fontSize=14.sp)
+        }
     }
 }
 
@@ -159,11 +170,11 @@ private fun Login(vm: Workshop) {
     var pass by remember { mutableStateOf("") }
     var register by rememberSaveable { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
-    Column(Modifier.widthIn(max=480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=gaps) {
+    Column(Modifier.widthIn(max=510.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=gaps) {
         Banner(vm.t("homeTitle"),vm.t(if(register) "trial" else "intro"))
         Text(vm.t(if(register) "registerTitle" else "authTitle"),fontSize=21.sp,fontWeight=FontWeight.Bold)
-        OutlinedTextField(email,{email=it},wide,label={Text(vm.t("email"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
-        OutlinedTextField(pass,{pass=it},wide,label={Text(vm.t("password"))},singleLine=true,
+        OutlinedTextField(email,{email=it},wide,shape=RoundedCornerShape(16.dp),leadingIcon={Icon(Icons.Default.Email,null,tint=cyan)},label={Text(vm.t("email"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
+        OutlinedTextField(pass,{pass=it},wide,shape=RoundedCornerShape(16.dp),leadingIcon={Icon(Icons.Default.Lock,null,tint=cyan)},label={Text(vm.t("password"))},singleLine=true,
             keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
             visualTransformation=if(visible) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon={IconToggleButton(visible,{visible=it}) {Icon(if(visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,vm.t("password"))}})
@@ -184,11 +195,12 @@ private fun Prompt(vm: Workshop,title: String,help: String,action: String,click:
 
 @Composable
 private fun Browser(vm: Workshop,data: Library) {
-    var filter by rememberSaveable { mutableStateOf("") }
-    var query by rememberSaveable { mutableStateOf("") }
+    val filter = vm.filter
+    val query = vm.query
     var symptom by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
     var recent by rememberSaveable { mutableStateOf(false) }
+    BackHandler(vm.tab==0 && filter.isNotEmpty()) { vm.filter=""; vm.tab=1 }
     val assistant = vm.tab==2
     val text = if(assistant) submitted else query
     var rows by remember(data,assistant) { mutableStateOf(if(assistant) emptyList() else data.entries) }
@@ -201,22 +213,18 @@ private fun Browser(vm: Workshop,data: Library) {
         } finally { searching=false }
     }
     Column(Modifier.widthIn(max=1100.dp).fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text(vm.t(tabs[vm.tab]),fontWeight=FontWeight.Black,fontSize=24.sp)
+        Row(wide.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text(vm.t(tabs[vm.tab]),Modifier.weight(1f),fontWeight=FontWeight.Black,fontSize=24.sp)
+            if(vm.tab==0 && filter.isNotEmpty()) {
+                TextButton(onClick={vm.tab=1}) {
+                    Icon(Icons.Default.GridView,null,Modifier.size(18.dp))
+                    Text(" "+data.systems.firstOrNull { it.id==filter }?.system.orEmpty())
+                }
+            }
+        }
         when(vm.tab) {
             1 -> {
-                LazyVerticalGrid(GridCells.Adaptive(245.dp),horizontalArrangement=gaps,verticalArrangement=gaps,contentPadding=PaddingValues(bottom=20.dp)) {
-                    items(data.systems,key={it.id}) { sys ->
-                        Card(onClick={filter=sys.id;query="";vm.tab=0},colors=CardDefaults.cardColors(containerColor=steel)) {
-                            Column(wide.padding(16.dp),verticalArrangement=gaps) {
-                                Row(wide,horizontalArrangement=Arrangement.SpaceBetween) {
-                                    Text(sys.system,color=cyan,fontWeight=FontWeight.Black)
-                                    Text(sys.count.toString(),color=amber)
-                                }
-                                Text(sys.name[vm.lang],lineHeight=23.sp)
-                            }
-                        }
-                    }
-                }
+                Systems(vm,data)
                 return@Column
             }
             2 -> {
@@ -236,11 +244,11 @@ private fun Browser(vm: Workshop,data: Library) {
                 FilterChip(recent,{recent=true},{Text(vm.t("recent"))})
             }
             else -> {
-                OutlinedTextField(query,{query=it.take(120)},wide,placeholder={Text(vm.t("search"))},singleLine=true,
-                    leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={if(query.isNotEmpty()) IconButton(onClick={query=""}) {Icon(Icons.Default.Close,vm.t("close"))}})
+                OutlinedTextField(query,{vm.query=it.take(120)},wide,placeholder={Text(vm.t("search"))},singleLine=true,
+                    leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={if(query.isNotEmpty()) IconButton(onClick={vm.query=""}) {Icon(Icons.Default.Close,vm.t("close"))}})
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    item { FilterChip(filter=="",{filter=""},{Text(vm.t("any"))}) }
-                    items(data.systems,key={it.id}) { s -> FilterChip(filter==s.id,{filter=s.id},{Text(s.system)}) }
+                    item { FilterChip(filter=="",{vm.filter=""},{Text(vm.t("any"))}) }
+                    items(data.systems,key={it.id}) { s -> FilterChip(filter==s.id,{vm.filter=s.id},{Text(s.system)}) }
                 }
             }
         }
@@ -263,7 +271,7 @@ private fun Browser(vm: Workshop,data: Library) {
                     Card(onClick={vm.open(item)},colors=CardDefaults.cardColors(containerColor=steel)) {
                         Column(wide.padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                             Row(wide,horizontalArrangement=Arrangement.SpaceBetween) {
-                                Text("${item.system} ${item.code}",color=cyan,fontWeight=FontWeight.ExtraBold,style=LocalTextStyle.current.copy(textDirection=TextDirection.Ltr))
+                                Text("${item.system} ${item.code}",modifier=Modifier.background(Color(0xFF203E50),RoundedCornerShape(9.dp)).padding(10.dp,5.dp),color=cyan,fontWeight=FontWeight.ExtraBold,style=LocalTextStyle.current.copy(textDirection=TextDirection.Ltr))
                                 if(item.id in vm.saved) Icon(Icons.Default.Bookmark,null,tint=amber)
                             }
                             Text(item.title,maxLines=2,overflow=TextOverflow.Ellipsis,lineHeight=23.sp)
@@ -288,7 +296,16 @@ private fun Details(vm: Workshop,item: Entry) {
             IconButton(onClick={clipboard.setText(AnnotatedString("${item.system} ${item.code}"))}) {Icon(Icons.Default.ContentCopy,vm.t("noteCopy"))}
             IconToggleButton(marked,{vm.save(item.id,it,note)}) {Icon(if(marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,vm.t("save"),tint=amber)}
         }
-        SelectionContainer { Text(fault.text[vm.lang],fontSize=17.sp,lineHeight=30.sp) }
+        SelectionContainer {
+            Column(wide,verticalArrangement=gaps) {
+                fault.text[vm.lang].split('\n').filter { it.isNotBlank() }.forEachIndexed { index,line ->
+                    val heading = index==0 || line.trimEnd(':') in diagnosticHeadings
+                    Text(line,color=if(heading) amber else Color(0xFFE0EAF3),
+                        fontWeight=if(heading) FontWeight.Bold else FontWeight.Normal,
+                        fontSize=if(index==0) 21.sp else 16.sp,lineHeight=27.sp)
+                }
+            }
+        }
         TextButton(onClick={uri.openUri(fault.url)}) {Text(vm.t("source"))}
         OutlinedTextField(note,{note=it.take(3000)},wide,minLines=3,label={Text(vm.t("notes"))})
         Button(onClick={vm.save(item.id,marked,note)},enabled=!vm.busy) {Text(vm.t("save"))}
@@ -303,7 +320,7 @@ private fun Preferences(vm: Workshop) {
         Locale.forLanguageTag(listOf("fa-IR-u-ca-persian","en-GB","ru-RU")[vm.lang])).format(Date.from(Instant.parse(account.accessUntil)))
     Column(Modifier.widthIn(max=650.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=gaps) {
         Banner(account.email,vm.t(if(vm.active) "expiry" else "expired")+" "+date)
-        OutlinedButton(onClick={uri.openUri("$site/dashboard")},modifier=wide) {Text(vm.t("manage"))}
+        if(BuildConfig.FLAVOR=="direct") OutlinedButton(onClick={uri.openUri("$site/dashboard")},modifier=wide) {Text(vm.t("manage"))}
         if(vm.active) {
             Text(vm.t("sync"),fontWeight=FontWeight.Bold)
             Button(onClick={vm.download("check")},enabled=!vm.busy) {Text(vm.t("refresh"))}
@@ -315,7 +332,112 @@ private fun Preferences(vm: Workshop) {
         }
         HorizontalDivider()
         Text("Scania DTC "+BuildConfig.VERSION_NAME,color=muted)
-        OutlinedButton(onClick={vm.checkRelease()},enabled=!vm.busy) {Text(vm.t("checkUpdate"))}
+        if(BuildConfig.FLAVOR=="direct") OutlinedButton(onClick={vm.checkRelease()},enabled=!vm.busy) {Text(vm.t("checkUpdate"))}
         TextButton(onClick=vm::logout,enabled=!vm.busy) {Text(vm.t("logout"))}
+    }
+}
+
+private val diagnosticHeadings = setOf(
+    "علت","اقدام","اقدام لازم","شناسایی خطا","نشانه خرابی","واکنش سیستم","علائم","علائم خرابی",
+    "Cause","Action","Fault identification","System response","Symptoms","Symptom",
+    "Причина","Действие","Идентификация ошибки","Отклик системы","Признак неисправности"
+)
+
+@Composable
+private fun Systems(vm: Workshop, data: Library) {
+    var search by rememberSaveable { mutableStateOf("") }
+    var online by rememberSaveable { mutableStateOf("") }
+    val systems = remember(data,vm.directory) { (vm.directory + data.systems).distinctBy { it.id } }
+    val counts = remember(data) { data.entries.groupingBy { it.category }.eachCount() }
+    val current = systems.find { it.id==online }
+    if(current!=null) {
+        BackHandler { online="" }
+        OnlineCodes(vm,current,data) { online="" }
+        return
+    }
+    OutlinedTextField(search,{search=it.take(80)},wide,singleLine=true,shape=RoundedCornerShape(18.dp),
+        leadingIcon={Icon(Icons.Default.Search,null,tint=cyan)},
+        placeholder={Text(listOf("جستجوی سامانه یا نام اختصاری","Find a system or acronym","Поиск системы или аббревиатуры")[vm.lang])})
+    val shown = systems.filter { s -> listOf(s.system,s.name.fa,s.name.en,s.name.ru).any { it.contains(search.trim(),true) } }
+    if(shown.isEmpty()) Text(vm.t(if(systems.isEmpty()) "network" else "noMatches"),color=muted)
+    LazyVerticalGrid(GridCells.Adaptive(154.dp),horizontalArrangement=gaps,verticalArrangement=gaps,contentPadding=PaddingValues(bottom=16.dp)) {
+        items(shown,key={it.id}) { sys ->
+            val n = counts[sys.id] ?: 0
+            Card(onClick={
+                if(n==0) online=sys.id else { vm.filter=sys.id; vm.query=""; vm.tab=0 }
+            },shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=steel)) {
+                Column(wide.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        val symbol = when(sys.system.uppercase()) {
+                            "EMS","EDC" -> Icons.Default.Speed
+                            "APS" -> Icons.Default.Air
+                            "BMS","ABS","RET" -> Icons.Default.Warning
+                            "ATA","WTA" -> Icons.Default.Thermostat
+                            "TCO","ICL" -> Icons.Default.Schedule
+                            else -> Icons.Default.Memory
+                        }
+                        Icon(symbol,null,tint=amber)
+                        Text(sys.system,fontSize=19.sp,fontWeight=FontWeight.Black)
+                    }
+                    Text(sys.name[vm.lang],minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis,lineHeight=22.sp)
+                    Text(listOf("$n آفلاین","$n offline","$n офлайн")[vm.lang],color=muted,fontSize=13.sp)
+                    if(vm.directory.any { it.id==sys.id }) {
+                        HorizontalDivider(color=Color(0xFF324452))
+                        TextButton(onClick={online=sys.id},contentPadding=PaddingValues(0.dp)) {
+                            Icon(Icons.Default.Cloud,null,tint=cyan,modifier=Modifier.size(18.dp))
+                            Text(" ${sys.count} "+vm.t("results"),color=cyan)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnlineCodes(vm: Workshop,sys: SystemInfo,data: Library,back: ()->Unit) {
+    var page by rememberSaveable(sys.id) { mutableIntStateOf(1) }
+    var retry by remember { mutableIntStateOf(0) }
+    var result by remember(page,vm.lang,retry) { mutableStateOf<org.json.JSONObject?>(null) }
+    var failed by remember(page,vm.lang,retry) { mutableStateOf(false) }
+    val lang = listOf("fa","en","ru")[vm.lang]
+    LaunchedEffect(sys.id,page,lang,retry) {
+        val path="catalog/codes?category="+android.net.Uri.encode(sys.id)+"&lang=$lang&page=$page"
+        try { result=withContext(Dispatchers.IO) { api(path) } }
+        catch(e: kotlinx.coroutines.CancellationException) { throw e }
+        catch(_: Exception) { failed=true }
+    }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        IconButton(onClick=back) { Icon(Icons.AutoMirrored.Filled.ArrowBack,vm.t("back")) }
+        Text(sys.system+" · "+sys.name[vm.lang],fontWeight=FontWeight.Bold)
+    }
+    if(failed) { TextButton(onClick={retry++}) { Text(vm.t("network")+" "+vm.t("refresh")) }; return }
+    val response=result
+    if(response==null) { LinearProgressIndicator(wide); return }
+    val codes=response.optJSONArray("faults")
+    val total=response.optInt("total")
+    if(codes==null || codes.length()==0) { Text(vm.t("noMatches")); return }
+    val lookup=remember(data) { data.entries.associateBy { it.id } }
+    Row(wide,horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+        TextButton(onClick={page--},enabled=page>1) { Text(vm.t("back")) }
+        Text("$page / ${(total+23)/24}",color=cyan)
+        TextButton(onClick={page++},enabled=page*24<total) { Text(listOf("بعدی","Next","Далее")[vm.lang]) }
+    }
+    key(page) {
+        LazyColumn(verticalArrangement=gaps,contentPadding=PaddingValues(bottom=16.dp)) {
+            items(codes.length()) { index ->
+                val row=codes.getJSONObject(index)
+                val entry=lookup[row.optString("id")]
+                Card(colors=CardDefaults.cardColors(containerColor=steel)) {
+                    Column(wide.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text(sys.system+" "+row.optString("code"),color=cyan,fontWeight=FontWeight.Black)
+                        Text(row.optString("summary",entry?.title.orEmpty()))
+                        if(entry!=null) TextButton(onClick={vm.open(entry)}) { Text(listOf("جزئیات","Details","Подробнее")[vm.lang]) }
+                        else if(row.optBoolean("ready")) TextButton(onClick={vm.download("catalog")},enabled=!vm.busy) { Text(vm.t("download")) }
+                        else Text(listOf("در صف آماده‌سازی","Processing","В обработке")[vm.lang],color=amber)
+                    }
+                }
+            }
+        }
     }
 }

@@ -10,8 +10,13 @@ android {
         applicationId 'ir.pxcommunity.scaniadtc'
         minSdk 26
         targetSdk 36
-        versionCode = (System.getenv('VERSION_CODE') ?: '2000').toInteger()
-        versionName = (System.getenv('VERSION_NAME') ?: '0.2.0')
+        versionCode = (System.getenv('VERSION_CODE') ?: '4000').toInteger()
+        versionName = (System.getenv('VERSION_NAME') ?: '0.4.0')
+    }
+    flavorDimensions 'channel'
+    productFlavors {
+        direct { dimension 'channel' }
+        play { dimension 'channel' }
     }
     buildFeatures { compose true; buildConfig true }
     compileOptions {
@@ -25,6 +30,9 @@ android {
             if (path) {
                 storeFile file(path)
                 storeType 'PKCS12'
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
                 storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
                 keyAlias 'scaniadtc'
                 keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')

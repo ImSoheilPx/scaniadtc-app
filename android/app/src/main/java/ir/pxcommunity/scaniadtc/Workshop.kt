@@ -15,6 +15,9 @@ class Workshop(app: Application): AndroidViewModel(app) {
     var lang by mutableIntStateOf(settings.getInt("lang",0))
     var session by mutableStateOf<Session?>(null)
     var library by mutableStateOf<Library?>(null)
+    var filter by mutableStateOf("")
+    var query by mutableStateOf("")
+    var directory by mutableStateOf<List<SystemInfo>>(emptyList())
     var tab by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     var progress by mutableIntStateOf(-1)
@@ -40,7 +43,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
         viewModelScope.launch {
             while (true) { checkAccess(); delay(30000) }
         }
-        checkRelease(true)
+        if (BuildConfig.FLAVOR == "direct") checkRelease(true)
     }
 
     private suspend fun <T> io(action: ()->T) = withContext(Dispatchers.IO) { action() }
@@ -73,6 +76,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
         io { check(store.prefs.edit().putString("session",gson.toJson(s)).commit()) }
         session = s
         checkAccess()
+        refreshDirectory(s)
         library = io { store.load(s.account.id,lang) }
         val bookmarks = mutableSetOf<String>()
         val recent = mutableListOf<String>()
@@ -98,6 +102,18 @@ class Workshop(app: Application): AndroidViewModel(app) {
         enter(io { gson.fromJson(api(path,body=body).toString(),Session::class.java) })
     }
 
+    private fun refreshDirectory(s: Session) {
+        viewModelScope.launch {
+            val systems = runCatching {
+                io {
+                    val array = api("overview").getJSONArray("categories")
+                    gson.fromJson(array.toString(),Array<SystemInfo>::class.java).toList()
+                }
+            }.getOrNull() ?: return@launch
+            if (session?.token == s.token) directory = systems
+        }
+    }
+
     fun refresh() {
         val s = session ?: return
         if (checking) return
@@ -109,6 +125,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
                     val fresh = s.copy(account=account)
                     store.prefs.edit().putString("session",gson.toJson(fresh)).apply()
                     session = fresh
+                    refreshDirectory(fresh)
                     checkAccess()
                 }
             } catch (e: Exception) {
@@ -127,6 +144,9 @@ class Workshop(app: Application): AndroidViewModel(app) {
         saved = emptySet()
         history = emptyList()
         notes = emptyMap()
+        directory = emptyList()
+        query = ""
+        filter = ""
         tab = 0
         active = false
     }
@@ -156,6 +176,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
             }
             if (session?.token == s.token) {
                 library = loaded
+                refreshDirectory(s)
                 available = null
                 message = if (kind=="model") "modelReady" else "syncDone"
             }

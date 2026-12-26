@@ -21,11 +21,11 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - run: cd android && bash gradlew testDebugUnitTest
+      - run: cd android && bash gradlew testDirectDebugUnitTest testPlayDebugUnitTest
       - name: Build debug APK
         if: "!startsWith(github.ref, 'refs/tags/v')"
         working-directory: android
-        run: bash gradlew --no-daemon assembleDebug
+        run: bash gradlew --no-daemon assembleDirectDebug
       - name: Build and verify signed APK
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -47,12 +47,41 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
           trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
-          (cd android && bash gradlew --no-daemon assembleRelease)
+          keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias scaniadtc
+          (cd android && bash gradlew --no-daemon assembleDirectRelease bundlePlayRelease)
           mkdir artifact
           apk="artifact/scaniadtc-${GITHUB_REF_NAME}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
-          (cd artifact && sha256sum ./*.apk > SHA256SUMS)
+          cp android/app/build/outputs/apk/direct/release/app-direct-release.apk "$apk"
+          aab="artifact/scaniadtc-${GITHUB_REF_NAME}.aab"
+          cp android/app/build/outputs/bundle/playRelease/app-play-release.aab "$aab"
+          expected=ba8ad8a572251dbb732d03af143ed8e20f5c945891c2d9c327f48e30b9daf033
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee signer.txt
+          grep -Fiq "Signer #1 certificate SHA-256 digest: $expected" signer.txt
+          jarsigner -verify "$aab" > bundle-signature.txt
+          grep 'jar verified' bundle-signature.txt
+          keytool -printcert -jarfile "$aab" | tr -d ':' | grep -i "$expected"
+          unzip -tq "$apk"
+          unzip -tq "$aab"
+          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = ir.pxcommunity.scaniadtc
+          (cd artifact && sha256sum ./*.apk ./*.aab > SHA256SUMS)
+      - name: Allow the runner to use hardware acceleration
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: sudo chown "$(id -un)" /dev/kvm
+      - name: Verify upgrade and launch on Android 16
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash .github/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: android-preview
+          path: preview.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
         with:
@@ -62,7 +91,7 @@ jobs:
         if: "!startsWith(github.ref, 'refs/tags/v')"
         with:
           name: scaniadtc-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/direct/debug/app-direct-debug.apk
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
@@ -76,4 +105,4 @@ jobs:
       - name: Publish signed Android APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" ./*.apk SHA256SUMS --repo "${GITHUB_REPOSITORY}" --verify-tag --generate-notes
+        run: gh release create "${GITHUB_REF_NAME}" ./*.apk ./*.aab SHA256SUMS --repo "${GITHUB_REPOSITORY}" --verify-tag --generate-notes
