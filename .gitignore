@@ -1,5 +1,10 @@
-node_modules/
-dist/
+android/local.properties
+*.p12
 *.jks
 *.keystore
-.env*
+.idea/
+dist/
+node_modules/
+android/app/src/main/assets/
+android/capacitor-cordova-android-plugins/
+.vite/
