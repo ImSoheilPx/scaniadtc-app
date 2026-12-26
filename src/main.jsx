@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {App as AndroidApp} from '@capacitor/app';
 import {Activity,ArrowDownToLine,ArrowLeft,ArrowRight,ArrowUpRight,Bookmark,BookOpen,Check,Cpu,Database,Globe,History,Search,Settings,ShieldCheck,Truck,Wifi,WifiOff,X} from 'lucide-react';
 import '@fontsource-variable/vazirmatn';
 import {copy,languages,region} from './i18n.mjs';
@@ -45,6 +46,15 @@ function App() {
   if(android)Native.appInfo().then(info=>{if(alive)setVersion(info.versionName);}).catch(()=>{});
   return ()=>{alive=false;clearInterval(tick);window.removeEventListener('online',connection);window.removeEventListener('offline',connection);document.removeEventListener('visibilitychange',resume);operation.current?.abort();};
  },[]);
+ useEffect(()=>{
+  if(!android)return;
+  const listener=AndroidApp.addListener('backButton',()=>{
+   if(fault){setFault(null);return;}
+   if(tab!=='catalog'){setTab('catalog');return;}
+   AndroidApp.exitApp();
+  });
+  return ()=>{listener.then(handle=>handle.remove());};
+ },[fault,tab]);
  useEffect(()=>{
   if(session&&online&&android&&!releaseChecked.current){
    releaseChecked.current=true;
