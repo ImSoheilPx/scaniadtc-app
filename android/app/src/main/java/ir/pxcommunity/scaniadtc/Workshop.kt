@@ -14,6 +14,21 @@ class Workshop(app: Application): AndroidViewModel(app) {
     private val settings = app.getSharedPreferences("settings",0)
     var options by mutableStateOf(runCatching { gson.fromJson(settings.getString("options",null),Options::class.java) }.getOrNull() ?: Options())
         private set
+    var feedback by mutableStateOf<Map<String,Set<String>>>(emptyMap())
+        private set
+    fun teach(item:Entry?)=task {
+        val owner=session?.account?.id ?: return@task
+        val updated=feedback.toMutableMap()
+        if(item==null) updated.clear()
+        else if(updated[item.id]==item.evidence.toSet()) updated.remove(item.id)
+        else if(item.evidence.isNotEmpty()){
+            updated.remove(item.id)
+            updated[item.id]=item.evidence.toSet()
+            while(updated.size>200)updated.remove(updated.keys.first())
+        }
+        io { check(store.prefs.edit().putString("learned-$owner",gson.toJson(updated)).commit()) }
+        if(session?.account?.id==owner)feedback=updated
+    }
     var symptom by mutableStateOf("")
     var submitted by mutableStateOf("")
     fun configure(next:Options) {
@@ -88,6 +103,15 @@ class Workshop(app: Application): AndroidViewModel(app) {
 
     private suspend fun enter(s: Session) {
         io { check(store.prefs.edit().putString("session",gson.toJson(s)).commit()) }
+        feedback=io {
+            runCatching {
+                val json=JSONObject(store.prefs.getString("learned-"+s.account.id,"{}")?:"{}")
+                json.keys().asSequence().associateWith { key ->
+                    val terms=json.getJSONArray(key)
+                    (0 until terms.length()).map { terms.getString(it) }.toSet()
+                }
+            }.getOrDefault(emptyMap())
+        }
         session = s
         checkAccess()
         refreshDirectory(s)
@@ -151,6 +175,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
 
     private fun clear() {
         store.prefs.edit().remove("session").apply()
+        feedback=emptyMap()
         session = null
         library = null
         selected = null
@@ -215,7 +240,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
     suspend fun search(query: String, assistant: Boolean): List<Entry> {
         val s = session ?: return emptyList()
         val data = library ?: return emptyList()
-        return io { store.search(s.account.id,data,query,assistant,options) }
+        return io { store.search(s.account.id,data,query,assistant,options,feedback) }
     }
 
     fun open(item: Entry) = task {

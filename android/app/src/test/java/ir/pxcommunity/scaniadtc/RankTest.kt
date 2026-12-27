@@ -25,6 +25,9 @@ class RankTest {
         val groups=q.map{synonyms.getValue(it)}
         val full=rank(e,"fuel pressure low",q,groups,m,true)
         assertEquals(q,full.evidence)
+        assertTrue(full.personalized(setOf("فشار")).score>full.score)
+        assertEquals(full,full.personalized(setOf("brake")))
+        assertEquals(0.0,Match(0.0).personalized(setOf("fuel")).score,0.0)
         assertTrue(full.score>rank(e,"fuel",q,groups,m).score)
         assertEquals(0.0,rank(e,"fuel",q,groups,m,true).score,0.0)
         val code=listOf("42")

@@ -79,6 +79,7 @@ val muted:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable fun Controls(vm:Workshop)=with(vm) {
     val o=options
+    var erase by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     Panel(tr("ظاهر و خوانایی","Appearance","Оформление"),Icons.Default.Palette){
         OptionsRow(tr("حالت نمایش","Theme","Тема"),listOf(tr("خودکار","System","Системная"),tr("روشن","Light","Светлая"),tr("تاریک","Dark","Тёмная")),o.theme){configure(o.copy(theme=it))}
@@ -95,11 +96,18 @@ val muted:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
         Toggle(tr("گسترش جست‌وجو با مترادف‌های سه‌زبانه","Multilingual synonyms","Синонимы на трёх языках"),o.synonyms){configure(o.copy(synonyms=it))}
         Toggle(tr("تطبیق همهٔ واژه‌ها","Require every term","Требовать все слова"),o.strict){configure(o.copy(strict=it))}
         Toggle(tr("نمایش دلیل پیشنهاد","Show matched terms","Показывать совпадения"),o.explain){configure(o.copy(explain=it))}
+        if(feedback.isNotEmpty()) TextButton(onClick={erase=true},enabled=!busy){
+            Text(tr("پاک‌کردن یادگیری محلی","Clear learned matches","Очистить обучение")+" · "+feedback.size)
+        }
         TextButton(onClick={configure(Options())}){Text(tr("بازنشانی تنظیمات","Reset preferences","Сброс настроек"))}
     }
     OutlinedButton(onClick={confirm=true},enabled=history.isNotEmpty()&&!busy,modifier=Modifier.fillMaxWidth()){
         Text(tr("پاک کردن تاریخچه","Clear history","Очистить историю"))
     }
+    if(erase)AlertDialog(onDismissRequest={erase=false},
+        title={Text(tr("تأییدهای دستیار پاک شوند؟","Forget learned matches?","Сбросить обучение?"))},
+        confirmButton={TextButton(onClick={erase=false;teach(null)}){Text(tr("پاک کردن","Clear","Очистить"))}},
+        dismissButton={TextButton(onClick={erase=false}){Text(label(lang,"back"))}})
     if(confirm)AlertDialog(onDismissRequest={confirm=false},
         title={Text(tr("تاریخچه پاک شود؟","Clear history?","Очистить историю?"))},
         text={Text(tr("یادداشت‌ها و نشان‌ها حفظ می‌شوند.","Notes and bookmarks will stay.","Заметки и закладки сохранятся."))},

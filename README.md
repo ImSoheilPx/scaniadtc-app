@@ -17,3 +17,5 @@ Direct APK includes opt-in GitHub updates. Play AAB removes the installer, its p
 ## Offline retrieval v2
 
 The app reuses the downloaded IDF and system weights with bounded term frequency, document length, query coverage and term proximity. Exact codes take priority. Suggestions are catalog matches, not a diagnosis. No user symptoms or notes are sent to a remote model. Users can choose 5, 12 or 25 suggestions, all-term matching, trilingual synonyms and match explanations. Display settings persist on device. Clearing history keeps notes and saved codes.
+
+Confirmed term matches are stored in encrypted preferences per account on the device, with a limit of 200 codes. They can boost relevant matches by up to 35% and can be removed from settings.

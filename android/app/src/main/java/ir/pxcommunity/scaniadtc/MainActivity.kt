@@ -166,7 +166,13 @@ private fun Login(vm: Workshop) {
     var visible by remember { mutableStateOf(false) }
     Column(Modifier.widthIn(max=510.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=gaps) {
         Banner(vm.t("homeTitle"),vm.t(if(register) "trial" else "intro"))
-        Text(vm.t(if(register) "registerTitle" else "authTitle"),fontSize=21.sp,fontWeight=FontWeight.Bold)
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Icon(Icons.Default.Lock,null,Modifier.background(amber.copy(alpha=.14f),RoundedCornerShape(14.dp)).padding(11.dp),tint=amber)
+            Column {
+                Text(vm.t(if(register) "registerTitle" else "authTitle"),fontSize=21.sp,fontWeight=FontWeight.Bold)
+                Text(vm.tr("حساب کاربری اسکانیا","Scania DTC account","Аккаунт Scania DTC"),color=muted,fontSize=13.sp)
+            }
+        }
         OutlinedTextField(email,{email=it},wide,shape=RoundedCornerShape(16.dp),leadingIcon={Icon(Icons.Default.Email,null,tint=cyan)},label={Text(vm.t("email"))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email),singleLine=true)
         OutlinedTextField(pass,{pass=it},wide,shape=RoundedCornerShape(16.dp),leadingIcon={Icon(Icons.Default.Lock,null,tint=cyan)},label={Text(vm.t("password"))},singleLine=true,
             keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
@@ -200,7 +206,7 @@ private fun Browser(vm: Workshop,data: Library) {
     val text = if(assistant) submitted else query
     var rows by remember(data,assistant) { mutableStateOf(if(assistant) emptyList() else data.entries) }
     var searching by remember { mutableStateOf(false) }
-    LaunchedEffect(text,data,assistant,vm.options,scope,vm.tab) {
+    LaunchedEffect(text,data,assistant,vm.options,scope,vm.tab,vm.feedback) {
         searching=true
         try {
             if(text.isNotBlank()) delay(220)
@@ -325,6 +331,16 @@ private fun Details(vm: Workshop,item: Entry) {
             IconToggleButton(marked,{vm.save(item.id,it,note)}) {Icon(if(marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,vm.t("save"),tint=amber)}
         }
         var viewLang by rememberSaveable(item.id,vm.lang) { mutableIntStateOf(vm.lang) }
+        if(item.evidence.isNotEmpty()){
+            val learned=vm.feedback[item.id]==item.evidence.toSet()
+            Panel(vm.tr("یادگیری روی دستگاه","Device learning","Обучение на устройстве"),Icons.Default.Psychology){
+                Text(item.evidence.joinToString(" · "),color=cyan)
+                Text(vm.tr("تأیید شما این کد را در جست‌وجوهای مشابه بالاتر می‌آورد.","Confirmation boosts this code in similar searches.","Подтверждение повышает позицию кода в похожих запросах."),color=muted,fontSize=14.sp)
+                OutlinedButton(onClick={vm.teach(item)},enabled=!vm.busy){
+                    Text(if(learned)vm.tr("لغو تأیید","Undo confirmation","Отменить подтверждение") else vm.tr("این پیشنهاد مفید بود","Helpful match","Полезный результат"))
+                }
+            }
+        }
         val ctx=LocalContext.current
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
             listOf("فارسی","English","Русский").forEachIndexed{i,name->

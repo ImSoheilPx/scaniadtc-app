@@ -87,3 +87,10 @@ fun rank(entry:Entry,text:String,terms:List<String>,groups:List<List<String>>,mo
 
 fun relevance(entry:Entry,text:String,terms:List<String>,groups:List<List<String>>,model:Model?)=
     rank(entry,text,terms,groups,model).score
+
+// Feedback can only reorder relevant entries. Never add unsupported candidates.
+fun Match.personalized(confirmed:Set<String>?): Match {
+    if(confirmed.isNullOrEmpty() || evidence.isEmpty() || score>=10000.0)return this
+    val overlap=evidence.count { it in confirmed }
+    return copy(score=score*(1.0+.35*overlap/evidence.size))
+}

@@ -149,7 +149,7 @@ class Store(private val ctx: Context): SQLiteOpenHelper(ctx,"reference.db",null,
             Fault(item.id,item.category,item.code,Texts(it.getString(0),it.getString(1),it.getString(2)),it.getString(3))
         }
 
-    fun search(owner: Long, library: Library, query: String, assistant: Boolean, options:Options): List<Entry> {
+    fun search(owner: Long, library: Library, query: String, assistant: Boolean, options:Options, feedback:Map<String,Set<String>>): List<Entry> {
         val words = normalize(query).replace(Regex("([a-z])(?=[0-9])"),"$1 ").split(' ').filter(String::isNotBlank).distinct().take(20)
         if (words.isEmpty()) return if (assistant) emptyList() else library.entries
         val systems = library.systems.map { it.system.lowercase() }.toSet()
@@ -168,7 +168,7 @@ class Store(private val ctx: Context): SQLiteOpenHelper(ctx,"reference.db",null,
                 val row = byId[it.getString(0)] ?: continue
                 val text = it.getString(1)
                 val score = rank(row,text,terms,groups,if (assistant) library.model else null,options.strict)
-                if (score.score > 0) scores[row.id] = score
+                if (score.score > 0) scores[row.id] = if(assistant) score.personalized(feedback[row.id]) else score
             }
         }
         return scores.entries.sortedByDescending { it.value.score }.take(if (assistant) options.limit else scores.size).mapNotNull { hit -> byId[hit.key]?.let { if(assistant)it.copy(evidence=hit.value.evidence) else it } }
