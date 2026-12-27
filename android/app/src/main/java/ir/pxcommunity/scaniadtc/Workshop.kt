@@ -17,6 +17,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
     var library by mutableStateOf<Library?>(null)
     var filter by mutableStateOf("")
     var query by mutableStateOf("")
+    var translated by mutableIntStateOf(-1)
     var directory by mutableStateOf<List<SystemInfo>>(emptyList())
     var tab by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
@@ -106,11 +107,12 @@ class Workshop(app: Application): AndroidViewModel(app) {
         viewModelScope.launch {
             val systems = runCatching {
                 io {
-                    val array = api("overview").getJSONArray("categories")
-                    gson.fromJson(array.toString(),Array<SystemInfo>::class.java).toList()
+                    val overview = api("overview")
+                    val array = overview.getJSONArray("categories")
+                    gson.fromJson(array.toString(),Array<SystemInfo>::class.java).toList() to overview.optInt("translatedCount",-1)
                 }
             }.getOrNull() ?: return@launch
-            if (session?.token == s.token) directory = systems
+            if (session?.token == s.token) { directory = systems.first; translated = systems.second }
         }
     }
 
@@ -144,6 +146,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
         saved = emptySet()
         history = emptyList()
         notes = emptyMap()
+        translated = -1
         directory = emptyList()
         query = ""
         filter = ""
@@ -159,6 +162,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
 
     fun download(kind: String) = task {
         val s = requireNotNull(session)
+        refreshDirectory(s)
         val manifest = io { api("catalog/manifest",s.token) }
         val same = library?.version == manifest.getString("version")
         if (kind == "check") {
@@ -171,7 +175,18 @@ class Workshop(app: Application): AndroidViewModel(app) {
             }
             progress = 0
             val loaded = io {
-                store.install(s,manifest,kind=="model") { progress = it }
+                try {
+                    store.install(s,manifest,kind=="model") { progress = it }
+                } catch (e: IllegalStateException) {
+                    // A publication can land between the manifest and the download.
+                    if(e.message!="catalog_changed") throw e
+                    val fresh = api("catalog/manifest",s.token)
+                    if(kind=="model" && library?.version!=fresh.getString("version")){
+                        available = fresh
+                        error("modelOld")
+                    }
+                    store.install(s,fresh,kind=="model") { progress = it }
+                }
                 store.load(s.account.id,lang)
             }
             if (session?.token == s.token) {

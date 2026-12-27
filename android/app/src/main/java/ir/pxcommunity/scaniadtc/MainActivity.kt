@@ -296,15 +296,19 @@ private fun Details(vm: Workshop,item: Entry) {
             IconButton(onClick={clipboard.setText(AnnotatedString("${item.system} ${item.code}"))}) {Icon(Icons.Default.ContentCopy,vm.t("noteCopy"))}
             IconToggleButton(marked,{vm.save(item.id,it,note)}) {Icon(if(marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,vm.t("save"),tint=amber)}
         }
+        var original by rememberSaveable(item.id,vm.lang) { mutableStateOf(false) }
+        if(vm.lang!=2) FilterChip(selected=original,onClick={ original=!original },label={Text(if(vm.lang==0) "نمایش متن روسی" else "Show Russian original")})
+        CompositionLocalProvider(LocalLayoutDirection provides if(original || vm.lang!=0) LayoutDirection.Ltr else LayoutDirection.Rtl){
         SelectionContainer {
             Column(wide,verticalArrangement=gaps) {
-                fault.text[vm.lang].split('\n').filter { it.isNotBlank() }.forEachIndexed { index,line ->
+                fault.text[if(original) 2 else vm.lang].split('\n').filter { it.isNotBlank() }.forEachIndexed { index,line ->
                     val heading = index==0 || line.trimEnd(':') in diagnosticHeadings
                     Text(line,color=if(heading) amber else Color(0xFFE0EAF3),
                         fontWeight=if(heading) FontWeight.Bold else FontWeight.Normal,
                         fontSize=if(index==0) 21.sp else 16.sp,lineHeight=27.sp)
                 }
             }
+        }
         }
         TextButton(onClick={uri.openUri(fault.url)}) {Text(vm.t("source"))}
         OutlinedTextField(note,{note=it.take(3000)},wide,minLines=3,label={Text(vm.t("notes"))})
@@ -323,6 +327,18 @@ private fun Preferences(vm: Workshop) {
         if(BuildConfig.FLAVOR=="direct") OutlinedButton(onClick={uri.openUri("$site/dashboard")},modifier=wide) {Text(vm.t("manage"))}
         if(vm.active) {
             Text(vm.t("sync"),fontWeight=FontWeight.Bold)
+            if(vm.translated>=0){
+                val total = vm.directory.sumOf { it.count }
+                val ready = vm.translated
+                val local = vm.library?.entries?.size ?: 0
+                Card(colors=CardDefaults.cardColors(containerColor=steel)) {
+                    Column(wide.padding(16.dp),verticalArrangement=gaps){
+                        Text(listOf("$ready از $total کد ترجمه شده","$ready of $total codes translated","Переведено $ready из $total кодов")[vm.lang],color=cyan)
+                        LinearProgressIndicator(progress={ (ready.toFloat()/total.coerceAtLeast(1)).coerceIn(0f,1f) },modifier=wide)
+                        Text(listOf("$local کد روی گوشی · انتشار بسته هر دقیقه","$local offline · package refreshed every minute","На устройстве $local · обновление раз в минуту")[vm.lang],color=muted)
+                    }
+                }
+            }
             Button(onClick={vm.download("check")},enabled=!vm.busy) {Text(vm.t("refresh"))}
             vm.available?.let {
                 Text(vm.t("size")+" "+it.getJSONObject("catalog").getLong("downloadBytes")/1024+" KB")
