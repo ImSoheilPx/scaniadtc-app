@@ -13,3 +13,7 @@ API روی https://scania.pxcommunity.ir/api/ است. نشست با Android Keys
 
 ## Release channels
 Direct APK includes opt-in GitHub updates. Play AAB removes the installer, its permission and the external subscription link. Keep the existing Scania DTC certificate for direct upgrades. Configure Play App Signing in Play Console before store distribution. CI checks the signing fingerprint, upgrades from v0.2.0 and opens the login screen on Android 16.
+
+## Offline retrieval v2
+
+The app reuses the downloaded IDF and system weights with bounded term frequency, document length, query coverage and term proximity. Exact codes take priority. Suggestions are catalog matches, not a diagnosis. No user symptoms or notes are sent to a remote model. Users can choose 5, 12 or 25 suggestions, all-term matching, trilingual synonyms and match explanations. Display settings persist on device. Clearing history keeps notes and saved codes.

@@ -17,4 +17,18 @@ class RankTest {
         assertTrue(relevance(pump,"fuel pump",terms,forms,model)>3)
         assertEquals(0.0,relevance(pump,"brakes",terms,forms,model),0.0)
     }
+
+    @Test fun exactCodeAndCoverage(){
+        val e=Entry("1","ems","EMS","42","Fuel pressure")
+        val m=Model(1,"v",emptyMap(),emptyMap())
+        val q=listOf("سوخت","فشار")
+        val groups=q.map{synonyms.getValue(it)}
+        val full=rank(e,"fuel pressure low",q,groups,m,true)
+        assertEquals(q,full.evidence)
+        assertTrue(full.score>rank(e,"fuel",q,groups,m).score)
+        assertEquals(0.0,rank(e,"fuel",q,groups,m,true).score,0.0)
+        val code=listOf("42")
+        assertTrue(rank(e,"",code,listOf(code),m).score>rank(e.copy(code="142"),"",code,listOf(code),m).score)
+        assertEquals(0.0,rank(e,"oil",listOf("il"),listOf(listOf("il")),m).score,0.0)
+    }
 }

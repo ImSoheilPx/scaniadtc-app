@@ -26,7 +26,7 @@ data class Texts(val fa: String, val en: String, val ru: String) {
 }
 data class SystemInfo(val id: String, val system: String, val name: Texts, val count: Int)
 data class Fault(val id: String, val category: String, val code: String, val text: Texts, val url: String)
-data class Entry(val id: String, val category: String, val system: String, val code: String, val title: String)
+data class Entry(val id: String, val category: String, val system: String, val code: String, val title: String,val evidence:List<String> = emptyList())
 data class Model(val schema: Int, val catalog: String, val idf: Map<String,Double>, val weights: Map<String,Map<String,Double>>)
 data class Library(val version: String, val systems: List<SystemInfo>, val entries: List<Entry>, val model: Model?)
 
@@ -149,17 +149,17 @@ class Store(private val ctx: Context): SQLiteOpenHelper(ctx,"reference.db",null,
             Fault(item.id,item.category,item.code,Texts(it.getString(0),it.getString(1),it.getString(2)),it.getString(3))
         }
 
-    fun search(owner: Long, library: Library, query: String, assistant: Boolean): List<Entry> {
+    fun search(owner: Long, library: Library, query: String, assistant: Boolean, options:Options): List<Entry> {
         val words = normalize(query).replace(Regex("([a-z])(?=[0-9])"),"$1 ").split(' ').filter(String::isNotBlank).distinct().take(20)
         if (words.isEmpty()) return if (assistant) emptyList() else library.entries
         val systems = library.systems.map { it.system.lowercase() }.toSet()
         val chosen = words.filter { it in systems }
         val terms = words.filter { it !in systems && (!assistant || it !in stopWords) }
         val candidates = library.entries.filter { chosen.isEmpty() || it.system.lowercase() in chosen }
-        if (terms.isEmpty()) return if (assistant && chosen.isEmpty()) emptyList() else candidates
+        if (terms.isEmpty()) return if (assistant && chosen.isEmpty()) emptyList() else if(assistant)candidates.take(options.limit) else candidates
         val byId = candidates.associateBy { it.id }
-        val scores = mutableMapOf<String,Double>()
-        val groups = terms.map { term -> if (assistant) synonyms[term] ?: listOf(term) else listOf(term) }
+        val scores = mutableMapOf<String,Match>()
+        val groups = terms.map { term -> if (assistant && options.synonyms) synonyms[term] ?: listOf(term) else listOf(term) }
         val parameters = groups.flatten().distinct()
         val condition = parameters.joinToString(" OR ") { "instr(terms,?)>0 OR instr(code,?)>0" }
         val args = listOf(owner.toString()) + parameters.flatMap { listOf(it,it) }
@@ -167,10 +167,10 @@ class Store(private val ctx: Context): SQLiteOpenHelper(ctx,"reference.db",null,
             while (it.moveToNext()) {
                 val row = byId[it.getString(0)] ?: continue
                 val text = it.getString(1)
-                val score = relevance(row,text,terms,groups,if (assistant) library.model else null)
-                if (score > 0) scores[row.id] = score
+                val score = rank(row,text,terms,groups,if (assistant) library.model else null,options.strict)
+                if (score.score > 0) scores[row.id] = score
             }
         }
-        return scores.entries.sortedByDescending { it.value }.take(if (assistant) 12 else scores.size).mapNotNull { byId[it.key] }
+        return scores.entries.sortedByDescending { it.value.score }.take(if (assistant) options.limit else scores.size).mapNotNull { hit -> byId[hit.key]?.let { if(assistant)it.copy(evidence=hit.value.evidence) else it } }
     }
 }

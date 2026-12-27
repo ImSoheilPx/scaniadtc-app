@@ -42,11 +42,6 @@ import java.time.Instant
 import java.util.Date
 import java.util.Locale
 
-private val amber = Color(0xFFFFB342)
-private val cyan = Color(0xFF72D7F3)
-private val night = Color(0xFF0C131D)
-private val steel = Color(0xFF182532)
-private val muted = Color(0xFFB3C4D5)
 private val tabs = listOf("catalog","categories","assistant","saved","settings")
 private val icons = listOf(Icons.Default.Search,Icons.Default.GridView,Icons.Default.Psychology,Icons.Default.Bookmark,Icons.Default.Settings)
 private val screen = Modifier.widthIn(max=880.dp).fillMaxWidth().padding(horizontal=16.dp)
@@ -61,8 +56,7 @@ class MainActivity: ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme=darkColorScheme(primary=amber,onPrimary=night,secondary=cyan,
-                background=night,surface=steel,surfaceVariant=steel,onSurface=Color.White)) {
+            GarageTheme(vm) {
                 CompositionLocalProvider(LocalLayoutDirection provides if(vm.lang==0) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                     Reference(vm)
                 }
@@ -83,7 +77,7 @@ private fun Reference(vm: Workshop) {
     Scaffold(bottomBar={
         if (logged && current == null && !rail) NavigationBar(containerColor=steel) {
             tabs.forEachIndexed { i,name ->
-                NavigationBarItem(colors=NavigationBarItemDefaults.colors(indicatorColor=Color(0xFF354352),selectedIconColor=amber,selectedTextColor=amber),selected=vm.tab==i,onClick={ vm.tab=i },
+                NavigationBarItem(colors=NavigationBarItemDefaults.colors(indicatorColor=amber.copy(alpha=.14f),selectedIconColor=amber,selectedTextColor=amber),selected=vm.tab==i,onClick={ vm.tab=i },
                     icon={ Icon(icons[i],vm.t(name)) },label={ Text(vm.t(name),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=10.sp) })
             }
         }
@@ -155,10 +149,10 @@ private fun Languages(vm: Workshop) {
 private fun Banner(title: String,subtitle: String) {
     Box(wide.clip(RoundedCornerShape(24.dp)).background(steel)) {
         Image(painterResource(R.drawable.workshop),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
-        Column(wide.background(Brush.verticalGradient(listOf(Color.Transparent,night.copy(alpha=.65f),night.copy(alpha=.97f)))).padding(20.dp),
+        Column(wide.background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xAA071524),Color(0xFC071524)))).padding(20.dp),
             verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Spacer(Modifier.height(95.dp))
-            Text(title,fontSize=23.sp,fontWeight=FontWeight.Black,lineHeight=32.sp)
+            Text(title,color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Black,lineHeight=32.sp)
             Text(subtitle,color=Color(0xFFD8E5EF),lineHeight=23.sp,fontSize=14.sp)
         }
     }
@@ -197,19 +191,24 @@ private fun Prompt(vm: Workshop,title: String,help: String,action: String,click:
 private fun Browser(vm: Workshop,data: Library) {
     val filter = vm.filter
     val query = vm.query
-    var symptom by rememberSaveable { mutableStateOf("") }
-    var submitted by rememberSaveable { mutableStateOf("") }
-    var recent by rememberSaveable { mutableStateOf(false) }
+    val symptom=vm.symptom
+    val submitted=vm.submitted
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    var scope by rememberSaveable { mutableStateOf("") }
     BackHandler(vm.tab==0 && filter.isNotEmpty()) { vm.filter=""; vm.tab=1 }
     val assistant = vm.tab==2
     val text = if(assistant) submitted else query
     var rows by remember(data,assistant) { mutableStateOf(if(assistant) emptyList() else data.entries) }
     var searching by remember { mutableStateOf(false) }
-    LaunchedEffect(text,data,assistant) {
+    LaunchedEffect(text,data,assistant,vm.options,scope,vm.tab) {
         searching=true
         try {
             if(text.isNotBlank()) delay(220)
-            rows = vm.search(text,assistant)
+            rows = when {
+                assistant && scope.isNotEmpty() -> vm.search(scope+" "+text,true).filter { it.system==scope }
+                vm.tab==0 || assistant -> vm.search(text,assistant)
+                else -> emptyList()
+            }
         } finally { searching=false }
     }
     Column(Modifier.widthIn(max=1100.dp).fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -234,16 +233,39 @@ private fun Browser(vm: Workshop,data: Library) {
                     }
                     return@Column
                 }
-                Text(vm.t("assistantIntro"),color=muted)
-                OutlinedTextField(symptom,{symptom=it.take(350)},wide,placeholder={Text(vm.t("symptom"))},maxLines=3)
-                Button(onClick={submitted=symptom},enabled=symptom.isNotBlank(),modifier=wide) {Text(vm.t("analyze"))}
-                if(submitted.isEmpty()) return@Column
+                val short=LocalConfiguration.current.screenHeightDp<620
+                if(submitted.isBlank() && !short && symptom.isBlank()){
+                    Panel(vm.tr("تحلیل علائم","Symptom analysis","Анализ симптомов"),Icons.Default.Psychology){
+                        Text(vm.t("assistantIntro"),color=muted,fontSize=14.sp)
+                    }
+                }
+                OutlinedTextField(symptom,{vm.symptom=it.take(350);vm.submitted=""},wide,
+                    shape=RoundedCornerShape(18.dp),placeholder={Text(vm.t("symptom"))},maxLines=2,
+                    trailingIcon={if(symptom.isNotBlank())IconButton(onClick={vm.symptom="";vm.submitted=""}){Icon(Icons.Default.Close,vm.t("close"))}})
+                if(submitted.isBlank()){
+                    LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        items(listOf(vm.tr("افت فشار سوخت","Low fuel pressure","Низкое давление топлива"),vm.tr("دمای بالای موتور","High engine temperature","Высокая температура двигателя"),vm.tr("ولتاژ باتری","Battery voltage","Напряжение аккумулятора"))){sample->
+                            SuggestionChip(onClick={vm.symptom=sample},label={Text(sample)})
+                        }
+                    }
+                }
+                LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    item{ FilterChip(scope=="",{scope=""},{Text(vm.t("any"))}) }
+                    items(data.systems,key={it.id}){s->FilterChip(scope==s.system,{scope=s.system},{Text(s.system)})}
+                }
+                if(submitted.isEmpty()){
+                    Button(onClick={vm.submitted=symptom.trim()},enabled=symptom.isNotBlank(),modifier=wide){Text(vm.t("analyze"))}
+                    return@Column
+                }
+                Text(vm.tr("نتایج احتمالی‌اند؛ با مستندات سازنده تطبیق دهید.","Possible matches. Check manufacturer guidance.","Сверьте совпадения с документацией производителя."),color=muted,fontSize=13.sp)
             }
-            3 -> Row(horizontalArrangement=gaps) {
-                FilterChip(!recent,{recent=false},{Text(vm.t("saved"))})
-                FilterChip(recent,{recent=true},{Text(vm.t("recent"))})
+            3 -> LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                item { FilterChip(section==0,{section=0},{Text(vm.t("saved"))}) }
+                item { FilterChip(section==1,{section=1},{Text(vm.t("recent"))}) }
+                item { FilterChip(section==2,{section=2},{Text(vm.tr("یادداشت‌ها","Notes","Заметки"))}) }
             }
             else -> {
+                if(query.isEmpty() && filter.isEmpty() && LocalConfiguration.current.screenHeightDp>650 && !vm.options.compact) Shelf(vm,data)
                 OutlinedTextField(query,{vm.query=it.take(120)},wide,placeholder={Text(vm.t("search"))},singleLine=true,
                     leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={if(query.isNotEmpty()) IconButton(onClick={vm.query=""}) {Icon(Icons.Default.Close,vm.t("close"))}})
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -252,29 +274,35 @@ private fun Browser(vm: Workshop,data: Library) {
                 }
             }
         }
-        val visible = remember(rows,vm.tab,filter,recent,vm.saved,vm.history,data) {
+        val visible = remember(rows,vm.tab,filter,section,vm.saved,vm.history,vm.notes,data) {
             when(vm.tab) {
                 3 -> {
                     val lookup = data.entries.associateBy { it.id }
-                    (if(recent) vm.history else vm.saved.toList()).mapNotNull { lookup[it] }
+                    (when(section){1->vm.history;2->vm.notes.filterValues { it.isNotBlank() }.keys.toList();else->vm.saved.toList()}).mapNotNull { lookup[it] }
                 }
                 0 -> rows.filter { filter.isEmpty() || it.category==filter }
                 else -> rows
             }
         }
         if(searching) LinearProgressIndicator(wide)
-        else if(visible.isEmpty()) Text(vm.t(if(vm.tab==3) if(recent) "noRecent" else "noSaved" else if(assistant) "noSuggestion" else "noMatches"),color=muted)
+        else if(visible.isEmpty()) Text(vm.t(if(vm.tab==3) if(section==1) "noRecent" else "noSaved" else if(assistant) "noSuggestion" else "noMatches"),color=muted)
         else Text("${visible.size} "+vm.t("results"),color=muted)
-        key(vm.tab,text,filter,recent) {
+        key(vm.tab,text,filter,section,scope) {
             LazyVerticalGrid(GridCells.Adaptive(316.dp),horizontalArrangement=gaps,verticalArrangement=gaps,contentPadding=PaddingValues(bottom=16.dp)) {
                 items(visible,key={it.id}) { item ->
-                    Card(onClick={vm.open(item)},colors=CardDefaults.cardColors(containerColor=steel)) {
-                        Column(wide.padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Card(onClick={vm.open(item)},shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),colors=CardDefaults.cardColors(containerColor=steel)) {
+                        Column(wide.padding(if(vm.options.compact)10.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                             Row(wide,horizontalArrangement=Arrangement.SpaceBetween) {
-                                Text("${item.system} ${item.code}",modifier=Modifier.background(Color(0xFF203E50),RoundedCornerShape(9.dp)).padding(10.dp,5.dp),color=cyan,fontWeight=FontWeight.ExtraBold,style=LocalTextStyle.current.copy(textDirection=TextDirection.Ltr))
+                                Text("${item.system} ${item.code}",modifier=Modifier.background(cyan.copy(alpha=.12f),RoundedCornerShape(9.dp)).padding(10.dp,5.dp),color=cyan,fontWeight=FontWeight.ExtraBold,style=LocalTextStyle.current.copy(textDirection=TextDirection.Ltr))
                                 if(item.id in vm.saved) Icon(Icons.Default.Bookmark,null,tint=amber)
                             }
-                            Text(item.title,maxLines=2,overflow=TextOverflow.Ellipsis,lineHeight=23.sp)
+                            Text(item.title,maxLines=if(vm.options.compact)1 else 2,overflow=TextOverflow.Ellipsis,lineHeight=23.sp,fontWeight=FontWeight.Medium)
+                            if(assistant && vm.options.explain && item.evidence.isNotEmpty()){
+                                Text(vm.tr("تطبیق","Matched","Совпадения")+" · "+item.evidence.joinToString(" / "),color=amber,fontSize=13.sp)
+                            }
+                            if(vm.options.showNotes || vm.tab==3 && section==2) vm.notes[item.id]?.takeIf{it.isNotBlank()}?.let{
+                                Text(it,color=muted,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
+                            }
                         }
                     }
                 }
@@ -296,14 +324,26 @@ private fun Details(vm: Workshop,item: Entry) {
             IconButton(onClick={clipboard.setText(AnnotatedString("${item.system} ${item.code}"))}) {Icon(Icons.Default.ContentCopy,vm.t("noteCopy"))}
             IconToggleButton(marked,{vm.save(item.id,it,note)}) {Icon(if(marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,vm.t("save"),tint=amber)}
         }
-        var original by rememberSaveable(item.id,vm.lang) { mutableStateOf(false) }
-        if(vm.lang!=2) FilterChip(selected=original,onClick={ original=!original },label={Text(if(vm.lang==0) "نمایش متن روسی" else "Show Russian original")})
-        CompositionLocalProvider(LocalLayoutDirection provides if(original || vm.lang!=0) LayoutDirection.Ltr else LayoutDirection.Rtl){
+        var viewLang by rememberSaveable(item.id,vm.lang) { mutableIntStateOf(vm.lang) }
+        val ctx=LocalContext.current
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+            listOf("فارسی","English","Русский").forEachIndexed{i,name->
+                FilterChip(viewLang==i,{viewLang=i},{Text(name)})
+            }
+            IconButton(onClick={
+                val share=android.content.Intent(android.content.Intent.ACTION_SEND).apply{
+                    type="text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT,"${item.system} ${item.code}\n${fault.text[viewLang]}\n${fault.url}")
+                }
+                ctx.startActivity(android.content.Intent.createChooser(share,null))
+            }){Icon(Icons.Default.Share,vm.tr("اشتراک‌گذاری","Share","Поделиться"))}
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides if(viewLang!=0) LayoutDirection.Ltr else LayoutDirection.Rtl){
         SelectionContainer {
             Column(wide,verticalArrangement=gaps) {
-                fault.text[if(original) 2 else vm.lang].split('\n').filter { it.isNotBlank() }.forEachIndexed { index,line ->
+                fault.text[viewLang].split('\n').filter { it.isNotBlank() }.forEachIndexed { index,line ->
                     val heading = index==0 || line.trimEnd(':') in diagnosticHeadings
-                    Text(line,color=if(heading) amber else Color(0xFFE0EAF3),
+                    Text(line,color=if(heading) amber else MaterialTheme.colorScheme.onSurface,
                         fontWeight=if(heading) FontWeight.Bold else FontWeight.Normal,
                         fontSize=if(index==0) 21.sp else 16.sp,lineHeight=27.sp)
                 }
@@ -325,6 +365,7 @@ private fun Preferences(vm: Workshop) {
     Column(Modifier.widthIn(max=650.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=gaps) {
         Banner(account.email,vm.t(if(vm.active) "expiry" else "expired")+" "+date)
         if(BuildConfig.FLAVOR=="direct") OutlinedButton(onClick={uri.openUri("$site/dashboard")},modifier=wide) {Text(vm.t("manage"))}
+        Controls(vm)
         if(vm.active) {
             Text(vm.t("sync"),fontWeight=FontWeight.Bold)
             if(vm.translated>=0){
@@ -398,7 +439,7 @@ private fun Systems(vm: Workshop, data: Library) {
                     Text(sys.name[vm.lang],minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis,lineHeight=22.sp)
                     Text(listOf("$n آفلاین","$n offline","$n офлайн")[vm.lang],color=muted,fontSize=13.sp)
                     if(vm.directory.any { it.id==sys.id }) {
-                        HorizontalDivider(color=Color(0xFF324452))
+                        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                         TextButton(onClick={online=sys.id},contentPadding=PaddingValues(0.dp)) {
                             Icon(Icons.Default.Cloud,null,tint=cyan,modifier=Modifier.size(18.dp))
                             Text(" ${sys.count} "+vm.t("results"),color=cyan)

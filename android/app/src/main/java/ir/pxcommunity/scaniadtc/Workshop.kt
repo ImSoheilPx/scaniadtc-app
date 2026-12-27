@@ -12,6 +12,19 @@ import java.time.Instant
 class Workshop(app: Application): AndroidViewModel(app) {
     private val store = Store(app)
     private val settings = app.getSharedPreferences("settings",0)
+    var options by mutableStateOf(runCatching { gson.fromJson(settings.getString("options",null),Options::class.java) }.getOrNull() ?: Options())
+        private set
+    var symptom by mutableStateOf("")
+    var submitted by mutableStateOf("")
+    fun configure(next:Options) {
+        options=next
+        settings.edit().putString("options",gson.toJson(next)).apply()
+    }
+    fun clearHistory()=task {
+        val owner=session?.account?.id ?: return@task
+        io { store.writableDatabase.execSQL("UPDATE personal SET seen=0 WHERE owner=?",arrayOf(owner)) }
+        history=emptyList()
+    }
     var lang by mutableIntStateOf(settings.getInt("lang",0))
     var session by mutableStateOf<Session?>(null)
     var library by mutableStateOf<Library?>(null)
@@ -148,6 +161,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
         notes = emptyMap()
         translated = -1
         directory = emptyList()
+        symptom="";submitted=""
         query = ""
         filter = ""
         tab = 0
@@ -201,7 +215,7 @@ class Workshop(app: Application): AndroidViewModel(app) {
     suspend fun search(query: String, assistant: Boolean): List<Entry> {
         val s = session ?: return emptyList()
         val data = library ?: return emptyList()
-        return io { store.search(s.account.id,data,query,assistant) }
+        return io { store.search(s.account.id,data,query,assistant,options) }
     }
 
     fun open(item: Entry) = task {
